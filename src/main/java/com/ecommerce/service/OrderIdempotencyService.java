@@ -34,8 +34,16 @@ public class OrderIdempotencyService {
     }
 
     public OrderResponseDTO createOrder(String rawIdempotencyKey, CreateOrderRequestDTO request) {
+        return createOrder(rawIdempotencyKey, request, null);
+    }
+
+    public OrderResponseDTO createOrder(
+            String rawIdempotencyKey,
+            CreateOrderRequestDTO request,
+            Long userId
+    ) {
         if (rawIdempotencyKey == null || rawIdempotencyKey.isBlank()) {
-            return orderService.createOrder(request);
+            return orderService.createOrder(request, userId);
         }
 
         String idempotencyKey = rawIdempotencyKey.trim();
@@ -51,7 +59,7 @@ public class OrderIdempotencyService {
         }
 
         try {
-            return orderService.createOrderWithIdempotency(idempotencyKey, requestHash, request);
+            return orderService.createOrderWithIdempotency(idempotencyKey, requestHash, request, userId);
         } catch (DataIntegrityViolationException ex) {
             IdempotencyRecord concurrentRecord = idempotencyRecordRepository
                     .findByIdempotencyKey(idempotencyKey)

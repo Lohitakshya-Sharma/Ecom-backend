@@ -16,6 +16,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o.id FROM Order o")
     Page<Long> findOrderIds(Pageable pageable);
 
+    @Query("SELECT o.id FROM Order o WHERE o.userId = :userId")
+    Page<Long> findOrderIdsByUserId(@Param("userId") Long userId, Pageable pageable);
+
     @EntityGraph(attributePaths = {"orderItems", "orderItems.product"})
     List<Order> findWithItemsByIdIn(@Param("ids") List<Long> ids);
 

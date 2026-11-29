@@ -1,8 +1,35 @@
-### 0. Health Check (Spring Boot Actuator)
+### 0. Health Check
 GET http://localhost:8080/actuator/health
 
-### 1. Create a Product (Returns 201 Created)
+### 1. Register Customer Account (Captures JWT into {{auth_token}})
+POST http://localhost:8080/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "password": "Password123!",
+  "fullName": "Alice Johnson"
+}
+
+> {% client.global.set("auth_token", response.body.accessToken); %}
+
+### 2. Login (Captures JWT into {{auth_token}})
+POST http://localhost:8080/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "alice@example.com",
+  "password": "Password123!"
+}
+
+> {% client.global.set("auth_token", response.body.accessToken); %}
+
+### 3. Get All Products (Public)
+GET http://localhost:8080/api/v1/products?page=0&size=10
+
+### 4. Create a Product (Requires ROLE_ADMIN JWT -> returns 403 for CUSTOMER)
 POST http://localhost:8080/api/v1/products
+Authorization: Bearer {{auth_token}}
 Content-Type: application/json
 
 {
@@ -13,44 +40,9 @@ Content-Type: application/json
   "stock": 10
 }
 
-### 2. Get All Products (Paginated)
-GET http://localhost:8080/api/v1/products?page=0&size=10
-
-### 3. Get Product by ID
-GET http://localhost:8080/api/v1/products/1
-
-### 4. Search and Filter Products (with pagination and sorting)
-GET http://localhost:8080/api/v1/products/search?search=iPhone&active=true&page=0&size=5&sortBy=price&direction=desc
-
-### 5. Update a Product Metadata Only (name, description, price, active)
-PUT http://localhost:8080/api/v1/products/1
-Content-Type: application/json
-
-{
-  "name": "iPhone 17 Pro",
-  "description": "Apple premium smartphone",
-  "price": 99999.99,
-  "active": true
-}
-
-### 5b. Adjust Product Stock (delta can be positive or negative)
-PATCH http://localhost:8080/api/v1/products/1/stock
-Content-Type: application/json
-
-{
-  "delta": 5
-}
-
-### 6. Purchase Product directly (legacy single purchase with @Retryable concurrency control)
-POST http://localhost:8080/api/v1/products/1/purchase
-Content-Type: application/json
-
-{
-  "quantity": 2
-}
-
-### 7a. Create an Order with Idempotency-Key (Returns 201 Created, deducts stock)
+### 5. Create an Order with Idempotency-Key (Authenticated Customer)
 POST http://localhost:8080/api/v1/orders
+Authorization: Bearer {{auth_token}}
 Content-Type: application/json
 Idempotency-Key: order-req-001
 
@@ -66,68 +58,18 @@ Idempotency-Key: order-req-001
   ]
 }
 
-### 7b. Retry Same Order with Same Idempotency-Key (Returns 201 Created, same Order ID, NO double stock deduction)
-POST http://localhost:8080/api/v1/orders
-Content-Type: application/json
-Idempotency-Key: order-req-001
+### 6. Get Current Customer's Orders
+GET http://localhost:8080/api/v1/orders/my?page=0&size=10
+Authorization: Bearer {{auth_token}}
 
-{
-  "customerEmail": "alice@example.com",
-  "customerName": "Alice Johnson",
-  "shippingAddress": "456 Market St, San Francisco, CA",
-  "items": [
-    {
-      "productId": 1,
-      "quantity": 2
-    }
-  ]
-}
-
-### 7c. Reuse Same Idempotency-Key with Different Payload (Returns 409 Conflict)
-POST http://localhost:8080/api/v1/orders
-Content-Type: application/json
-Idempotency-Key: order-req-001
-
-{
-  "customerEmail": "alice@example.com",
-  "customerName": "Alice Johnson",
-  "shippingAddress": "456 Market St, San Francisco, CA",
-  "items": [
-    {
-      "productId": 1,
-      "quantity": 5
-    }
-  ]
-}
-
-### 8. Create a Second Order (for testing Confirm vs. Cancel separately)
-POST http://localhost:8080/api/v1/orders
-Content-Type: application/json
-Idempotency-Key: order-req-002
-
-{
-  "customerEmail": "bob@example.com",
-  "customerName": "Bob Smith",
-  "shippingAddress": "789 Broadway, New York, NY",
-  "items": [
-    {
-      "productId": 1,
-      "quantity": 1
-    }
-  ]
-}
-
-### 9. Get All Orders (Paginated)
-GET http://localhost:8080/api/v1/orders?page=0&size=10&direction=desc
-
-### 10. Get Order by ID
+### 7. Get Order by ID (Owner or ADMIN only)
 GET http://localhost:8080/api/v1/orders/1
+Authorization: Bearer {{auth_token}}
 
-### 11. Cancel Pending Order 1 (Restores stock)
+### 8. Cancel Pending Order (Owner or ADMIN only)
 PATCH http://localhost:8080/api/v1/orders/1/cancel
+Authorization: Bearer {{auth_token}}
 
-### 12. Confirm Pending Order 2 (Transitions PENDING -> CONFIRMED)
-PATCH http://localhost:8080/api/v1/orders/2/confirm
-
-### 13. Delete a Product (Run last; fails with 409/500 if referenced by existing order_items)
-DELETE http://localhost:8080/api/v1/products/1
+### 9. Confirm Pending Order (Requires ROLE_ADMIN)
+PATCH http://localhost:8080/api/v1/orders/1/confirm
+Authorization: Bearer {{auth_token}}

@@ -6,9 +6,11 @@ import com.ecommerce.dto.OrderResponseDTO;
 import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.exception.IdempotencyConflictException;
 import com.ecommerce.repository.InventoryRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.service.OrderIdempotencyService;
 import com.ecommerce.service.OrderService;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,9 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private OrderIdempotencyService orderIdempotencyService;
 
     @BeforeEach
     void cleanDatabase() {
@@ -89,5 +94,64 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
                 .orElseThrow();
 
         assertEquals(8, updatedInventory.getStock());
+    }
+
+    @Test
+    void shouldReturnOriginalOrderAndNotDoubleDeductStockOnDuplicateIdempotencyKey() {
+        Inventory inventory = new Inventory();
+        inventory.setStock(10);
+
+        Product product = new Product();
+        product.setName("USB-C Dock");
+        product.setDescription("Thunderbolt dock");
+        product.setPrice(new BigDecimal("200.00"));
+        product.setActive(true);
+        product.setInventory(inventory);
+
+        Product savedProduct = productRepository.save(product);
+        Long inventoryId = savedProduct.getInventory().getId();
+
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+                "buyer@example.com",
+                "Lohit",
+                "Burla",
+                List.of(new OrderItemRequestDTO(savedProduct.getId(), 3))
+        );
+
+        String key = "order-req-abc-123";
+        OrderResponseDTO first = orderIdempotencyService.createOrder(key, request);
+        OrderResponseDTO replay = orderIdempotencyService.createOrder(key, request);
+
+        assertEquals(first.getId(), replay.getId());
+        assertEquals(1, orderRepository.count());
+        assertEquals(7, inventoryRepository.findById(inventoryId).orElseThrow().getStock());
+    }
+
+    @Test
+    void shouldThrowConflictWhenReusingIdempotencyKeyWithDifferentPayload() {
+        Inventory inventory = new Inventory();
+        inventory.setStock(10);
+
+        Product product = new Product();
+        product.setName("Monitor Arm");
+        product.setDescription("Heavy duty arm");
+        product.setPrice(new BigDecimal("120.00"));
+        product.setActive(true);
+        product.setInventory(inventory);
+
+        Product savedProduct = productRepository.save(product);
+
+        String key = "order-req-xyz-999";
+        orderIdempotencyService.createOrder(key, new CreateOrderRequestDTO(
+                "buyer@example.com", "Lohit", "Burla",
+                List.of(new OrderItemRequestDTO(savedProduct.getId(), 1))
+        ));
+
+        assertThrows(IdempotencyConflictException.class, () ->
+                orderIdempotencyService.createOrder(key, new CreateOrderRequestDTO(
+                        "buyer@example.com", "Lohit", "Burla",
+                        List.of(new OrderItemRequestDTO(savedProduct.getId(), 2))
+                ))
+        );
     }
 }

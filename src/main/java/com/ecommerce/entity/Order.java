@@ -51,6 +51,9 @@ public class Order {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(name = "user_id")
+    private Long userId;
+
     @Version private Long version;
 
     @Size(min = 1, message = "An order must contain at least one item")
@@ -142,6 +145,14 @@ public class Order {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
     }
 
     public void addOrderItem(OrderItem item) {
