@@ -1,8 +1,8 @@
 # E-Commerce Inventory & Order Management API
 
-![CI Build & Test](https://github.com/Lohitakshya-Sharma/-Ecom-backend/actions/workflows/ci.yml/badge.svg)
+[![CI Build & Test](https://github.com/Lohitakshya-Sharma/Ecom-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/Lohitakshya-Sharma/Ecom-backend/actions/workflows/ci.yml)
 
-A production-oriented Spring Boot REST API for managing product catalogs, concurrency-safe inventory, idempotent multi-item orders, and stateless JWT role-based access control backed by PostgreSQL 17, Flyway migrations, Testcontainers integration tests, and GitHub Actions CI.
+Spring Boot REST API for managing product catalogs, concurrency-safe inventory, idempotent multi-item orders, and stateless JWT role-based access control backed by PostgreSQL 17, Flyway migrations, Testcontainers integration tests, and GitHub Actions CI.
 
 ## Tech Stack
 
@@ -15,11 +15,11 @@ A production-oriented Spring Boot REST API for managing product catalogs, concur
 
 ## Key Engineering Highlights
 
-- **Stateless JWT Authentication & RBAC:** BCrypt-hashed credentials with signed Bearer tokens separating `ADMIN` catalog/order administration from `CUSTOMER` order creation, personal order history (`/api/v1/orders/my`), and strict per-user order ownership checks.
-- **Zero-Oversell Concurrency Control:** Uses JPA `@Version` optimistic locking on both `Inventory` and `Order` entities combined with jittered `@Retryable` backoff (`maxAttempts = 5`) and PostgreSQL `CHECK (stock >= 0)` constraints.
-- **Idempotent Order Creation:** Supports an optional `Idempotency-Key` header on `POST /api/v1/orders` backed by PostgreSQL unique constraints and SHA-256 request payload hashing—safely returning the original `201 Created` order on retries without double-deducting stock, while rejecting payload mismatches with `409 Conflict`.
-- **Separated Metadata & Stock Updates:** `PUT /api/v1/products/{id}` updates catalog metadata only, while `PATCH /api/v1/products/{id}/stock` applies atomic delta adjustments—preventing stale admin forms from overwriting concurrent sales.
-- **Order State Race Protection:** Optimistic locking on `Order` prevents concurrent `confirm` and `cancel` requests from corrupting state or double-restoring inventory.
+- **Stateless JWT Authentication & RBAC:** BCrypt-hashed credentials with signed Bearer tokens separating `ADMIN` catalog/order administration from `CUSTOMER` order creation, personal order history (`/api/v1/orders/my`), and per-user order ownership checks.
+- **Concurrency Control (No Oversell Verified in Tests):** Combines JPA `@Version` optimistic locking on `Inventory` and `Order` entities with jittered `@Retryable` backoff (`maxAttempts = 5`) and PostgreSQL `CHECK (stock >= 0)` constraints, verified under multi-threaded `ExecutorService` contention tests.
+- **Idempotent Order Creation:** Supports an optional `Idempotency-Key` header on `POST /api/v1/orders` backed by PostgreSQL unique constraints and SHA-256 request payload hashing—preventing duplicate orders and double stock deductions on client retries while returning `409 Conflict` on payload mismatches.
+- **Separated Metadata & Stock Updates:** `PUT /api/v1/products/{id}` updates catalog metadata only, while `PATCH /api/v1/products/{id}/stock` applies atomic delta adjustments so stale catalog edits do not overwrite concurrent sales.
+- **Order State Race Protection:** Optimistic locking on `Order` prevents concurrent `confirm` and `cancel` requests from corrupting status transitions or double-restoring inventory.
 - **SQL-Level Pagination:** `GET /api/v1/orders` and `GET /api/v1/orders/my` paginate order IDs in SQL first before batch-fetching items via `@EntityGraph`, avoiding Hibernate in-memory collection pagination.
 - **RFC 7807 Error Responses:** Centralized `@RestControllerAdvice` and Spring Security handlers return structured `ProblemDetail` payloads (`400`, `401`, `403`, `404`, `405`, `409`, `500`).
 
@@ -43,7 +43,7 @@ src/main/java/com/ecommerce
 1. **`V1__init.sql`:** Core tables (`product`, `inventory`, `orders`, `order_items`), foreign keys, and inventory `@Version`.
 2. **`V2__snapshot_order_product_name_and_timezone.sql`:** Snapshots `product_name` at purchase time and migrates order timestamps to `TIMESTAMP WITH TIME ZONE`.
 3. **`V3__hardening_constraints_and_timestamps.sql`:** Adds `@Version` to `orders`, enforces `CHECK (stock >= 0)` and `CHECK (quantity > 0)`, and standardizes product timestamps to UTC `TIMESTAMP WITH TIME ZONE`.
-4. **`V4__create_idempotency_keys.sql`:** Creates the `idempotency_keys` table with unique key constraints and SHA-256 request hashes to guarantee at-most-once order execution.
+4. **`V4__create_idempotency_keys.sql`:** Creates the `idempotency_keys` table with unique key constraints and SHA-256 request hashes to prevent duplicate order creation on retries.
 5. **`V5__create_users_and_order_ownership.sql`:** Creates the `users` table (`CUSTOMER`, `ADMIN` role constraint) and adds `orders.user_id` foreign key and index for order ownership.
 
 ## Getting Started
@@ -56,8 +56,8 @@ src/main/java/com/ecommerce
 ### 1. Clone the Repository
 
 ```bash
-git clone [https://github.com/Lohitakshya-Sharma/-Ecom-backend.git](https://github.com/Lohitakshya-Sharma/-Ecom-backend.git)
-cd ecommerce
+git clone [https://github.com/Lohitakshya-Sharma/Ecom-backend.git](https://github.com/Lohitakshya-Sharma/Ecom-backend.git)
+cd Ecom-backend
 ```
 
 ### 2. Configure Environment Variables
@@ -94,6 +94,14 @@ docker compose up -d db
 DB_PASSWORD=postgres ./mvnw spring-boot:run
 ```
 
+### 5. Creating an `ADMIN` Account for Testing
+
+Public registration (`POST /api/v1/auth/register`) creates `CUSTOMER` accounts by default. To test `ADMIN`-only endpoints (`POST /api/v1/products`, `PATCH /api/v1/orders/{id}/confirm`), register a user first, promote their role in PostgreSQL, and log in again to receive an `ADMIN` JWT:
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "UPDATE users SET role = '\''ADMIN'\'' WHERE email = '\''alice@example.com'\'';"'
+```
+
 ## API Endpoints
 
 ### Authentication (`/api/v1/auth`)
@@ -127,13 +135,21 @@ DB_PASSWORD=postgres ./mvnw spring-boot:run
 | `PATCH` | `/api/v1/orders/{orderId}/confirm` | `ADMIN` | Confirm a `PENDING` order (`PENDING → CONFIRMED`) |
 | `PATCH` | `/api/v1/orders/{orderId}/cancel` | Owner or `ADMIN` | Cancel a `PENDING` order (`PENDING → CANCELLED`) and restore stock |
 
+## Known Limitations
+
+- No rate limiting or account lockout on `/api/v1/auth/login`
+- No refresh tokens or token revocation (access tokens remain valid until expiration)
+- No distributed caching, centralized log aggregation, or custom metrics beyond Spring Actuator
+- No payment gateway or shipping workflow; order lifecycle ends at `CONFIRMED` or `CANCELLED`
+- No asynchronous event publishing (such as transactional outbox + message broker)
+
 ## Testing
 
 Ensure Docker Desktop is running, then execute the full test suite:
 
 ```bash
-./mvnw test
+./mvnw clean verify
 ```
 
-- **47 Automated Tests:** Covers service unit tests, MockMvc validation, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V5` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests proving zero overselling.
+- **47 Automated Tests:** Covers service unit tests, MockMvc validation, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V5` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests.
 - **Continuous Integration:** Every push and pull request to `main` automatically runs `./mvnw clean verify` and verifies `docker build` via `.github/workflows/ci.yml`.
