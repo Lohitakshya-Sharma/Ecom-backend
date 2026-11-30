@@ -70,13 +70,14 @@ cp .env.example .env
 ```
 
 ```env
+# Optional: the PostgreSQL user created by Compose and used by the app. Defaults to postgres.
 DB_USERNAME=postgres
-DB_PASSWORD=postgres
+DB_PASSWORD=replace_with_your_local_database_password
 # Required. Generate with: openssl rand -base64 32
 JWT_SECRET=
 ```
 
-Generate the signing secret with `openssl rand -base64 32`. There is no production default: `JWT_SECRET` is required and the application fails at start-up without it, so tokens can never be signed with a key that shipped in the repository. `.env` is git-ignored; never commit the value.
+These are exactly the keys shipped in `.env.example`; if you change `DB_USERNAME`, Compose creates that database user and the application connects with it, so the two can never drift apart. Generate the signing secret with `openssl rand -base64 32`. There is no production default: `JWT_SECRET` is required and the application fails at start-up without it, so tokens can never be signed with a key that shipped in the repository. `.env` is git-ignored; never commit the value.
 
 ### 3. Run with Docker Compose (Recommended)
 
