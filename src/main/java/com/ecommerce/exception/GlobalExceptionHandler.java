@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.net.URI;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -75,15 +76,6 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleInsufficientStock(InsufficientStockException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Insufficient Stock");
-        problem.setType(URI.create("about:blank"));
-        problem.setProperty("timestamp", Instant.now());
-        return problem;
-    }
-
-    @ExceptionHandler(IllegalStateException.class)
-    public ProblemDetail handleIllegalState(IllegalStateException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
-        problem.setTitle("Illegal State Conflict");
         problem.setType(URI.create("about:blank"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
@@ -170,12 +162,37 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT,
-                "Operation violates database integrity constraints (e.g., product is referenced by existing orders). Deactivate the product instead."
+                describeIntegrityConflict(ex)
         );
         problem.setTitle("Data Integrity Conflict");
         problem.setType(URI.create("about:blank"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
+    }
+
+    /**
+     * Names the constraint that was violated instead of blaming products for every
+     * integrity failure. Only constraint names are inspected - never row values - so
+     * the message stays safe to return to a client.
+     */
+    private static String describeIntegrityConflict(DataIntegrityViolationException ex) {
+        String cause = ex.getMostSpecificCause().getMessage();
+        String normalized = cause == null ? "" : cause.toLowerCase(Locale.ROOT);
+
+        if (normalized.contains("fk_order_items_product")) {
+            return "This product is referenced by existing orders and cannot be removed. Deactivate it instead.";
+        }
+        if (normalized.contains("users_email") || normalized.contains("uk_users_email")) {
+            return "That email address is already registered.";
+        }
+        if (normalized.contains("uq_idempotency_keys_user_key")) {
+            return "This Idempotency-Key was already used with a different request payload.";
+        }
+        if (normalized.contains("fk_order_items_order")) {
+            return "This order still has line items and cannot be removed.";
+        }
+        return "The request conflicts with data that already exists: a uniqueness or reference"
+                + " constraint was violated. Check for duplicate values or records that are still referenced.";
     }
 
     @ExceptionHandler(IdempotencyConflictException.class)
