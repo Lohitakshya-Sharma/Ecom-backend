@@ -203,6 +203,16 @@ public class OrderServiceTest {
     }
 
     @Test
+    void createOrder_shouldRejectMissingPrincipal() {
+        assertThrows(
+                InvalidCredentialsException.class,
+                () -> orderService.createOrder(createOrderRequest(1L, 1), null)
+        );
+
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
     void getOrderById_shouldThrowWhenOrderDoesNotExist() {
         when(orderRepository.findById(99L))
                 .thenReturn(Optional.empty());

@@ -5,6 +5,7 @@ import com.ecommerce.dto.OrderItemRequestDTO;
 import com.ecommerce.dto.OrderResponseDTO;
 import com.ecommerce.entity.IdempotencyRecord;
 import com.ecommerce.exception.IdempotencyConflictException;
+import com.ecommerce.exception.InvalidCredentialsException;
 import com.ecommerce.exception.InvalidRequestException;
 import com.ecommerce.repository.IdempotencyRecordRepository;
 import com.ecommerce.security.AuthenticatedUser;
@@ -40,6 +41,10 @@ public class OrderIdempotencyService {
             CreateOrderRequestDTO request,
             AuthenticatedUser currentUser
     ) {
+        if (currentUser == null) {
+            throw new InvalidCredentialsException("Authentication is required to create an order");
+        }
+
         if (rawIdempotencyKey == null || rawIdempotencyKey.isBlank()) {
             return orderService.createOrder(request, currentUser);
         }

@@ -80,6 +80,11 @@ public class OrderService {
     }
 
     private OrderResponseDTO executeCreateOrder(CreateOrderRequestDTO request, AuthenticatedUser currentUser) {
+        // Fail closed rather than dereference a missing principal.
+        if (currentUser == null) {
+            throw new InvalidCredentialsException("Authentication is required to create an order");
+        }
+
         // The customer's identity comes from the authenticated account, never from
         // the request body, so it cannot be spoofed.
         User customer = userRepository.findById(currentUser.userId())
