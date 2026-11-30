@@ -8,7 +8,7 @@ Spring Boot REST API for managing product catalogs, concurrency-safe inventory, 
 
 - **Language & Framework:** Java 17, Spring Boot 4.1.1 (Spring Web MVC, Spring Security, Spring Data JPA, Spring Validation, Spring Actuator, Spring Retry)
 - **Authentication:** Stateless JWT (`JJWT 0.12.6`) with BCrypt password hashing and Role-Based Access Control (`ADMIN`, `CUSTOMER`)
-- **Database & Migrations:** PostgreSQL 17, Flyway (`V1`–`V5` versioned SQL migrations)
+- **Database & Migrations:** PostgreSQL 17, Flyway (`V1`–`V6` versioned SQL migrations)
 - **Mapping & API Docs:** MapStruct 1.6.3, Springdoc OpenAPI / Swagger UI (with Bearer JWT support)
 - **Testing:** JUnit 5, Mockito, MockMvc + Spring Security Test, Testcontainers (`postgres:17-alpine`)
 - **DevOps & CI:** Docker, Multi-stage Dockerfile, Docker Compose with healthchecks, GitHub Actions
@@ -21,7 +21,7 @@ Spring Boot REST API for managing product catalogs, concurrency-safe inventory, 
 - **Separated Metadata & Stock Updates:** `PUT /api/v1/products/{id}` updates catalog metadata only, while `PATCH /api/v1/products/{id}/stock` applies atomic delta adjustments so stale catalog edits do not overwrite concurrent sales.
 - **Order State Race Protection:** Optimistic locking on `Order` prevents concurrent `confirm` and `cancel` requests from corrupting status transitions or double-restoring inventory.
 - **SQL-Level Pagination:** `GET /api/v1/orders` and `GET /api/v1/orders/my` paginate order IDs in SQL first before batch-fetching items via `@EntityGraph`, avoiding Hibernate in-memory collection pagination.
-- **RFC 7807 Error Responses:** Centralized `@RestControllerAdvice` and Spring Security handlers return structured `ProblemDetail` payloads (`400`, `401`, `403`, `404`, `405`, `409`, `500`).
+- **RFC 7807 Error Responses:** Centralized `@RestControllerAdvice` and Spring Security handlers return structured `ProblemDetail` payloads (`400`, `401`, `403`, `404`, `409`, `500`).
 
 ## Architecture & Database Schema
 
@@ -45,6 +45,7 @@ src/main/java/com/ecommerce
 3. **`V3__hardening_constraints_and_timestamps.sql`:** Adds `@Version` to `orders`, enforces `CHECK (stock >= 0)` and `CHECK (quantity > 0)`, and standardizes product timestamps to UTC `TIMESTAMP WITH TIME ZONE`.
 4. **`V4__create_idempotency_keys.sql`:** Creates the `idempotency_keys` table with unique key constraints and SHA-256 request hashes to prevent duplicate order creation on retries.
 5. **`V5__create_users_and_order_ownership.sql`:** Creates the `users` table (`CUSTOMER`, `ADMIN` role constraint) and adds `orders.user_id` foreign key and index for order ownership.
+6. **`V6__scope_idempotency_keys_to_user.sql`:** Backfills `idempotency_keys.user_id` from the order each key produced, drops replay records for pre-`V5` anonymous orders, and replaces the global unique key with `UNIQUE (user_id, idempotency_key)`.
 
 ## Getting Started
 
@@ -56,13 +57,13 @@ src/main/java/com/ecommerce
 ### 1. Clone the Repository
 
 ```bash
-git clone [https://github.com/Lohitakshya-Sharma/Ecom-backend.git](https://github.com/Lohitakshya-Sharma/Ecom-backend.git)
+git clone https://github.com/Lohitakshya-Sharma/Ecom-backend.git
 cd Ecom-backend
 ```
 
 ### 2. Configure Environment Variables
 
-Copy `.env.example` to `.env` and set your PostgreSQL password:
+Copy `.env.example` to `.env` and set your PostgreSQL password and JWT signing secret:
 
 ```bash
 cp .env.example .env
@@ -71,7 +72,10 @@ cp .env.example .env
 ```env
 DB_USERNAME=postgres
 DB_PASSWORD=postgres
+JWT_SECRET=replace_with_a_generated_secret
 ```
+
+Generate the signing secret with `openssl rand -base64 32`. There is no production default: `JWT_SECRET` is required and the application fails at start-up without it, so tokens can never be signed with a key that shipped in the repository. `.env` is git-ignored; never commit the value.
 
 ### 3. Run with Docker Compose (Recommended)
 
@@ -91,7 +95,8 @@ Start only the PostgreSQL container (`localhost:5433`) and run Spring Boot local
 
 ```bash
 docker compose up -d db
-DB_PASSWORD=postgres ./mvnw spring-boot:run
+set -a; source .env; set +a
+./mvnw spring-boot:run
 ```
 
 ### 5. Creating an `ADMIN` Account for Testing
@@ -151,5 +156,5 @@ Ensure Docker Desktop is running, then execute the full test suite:
 ./mvnw clean verify
 ```
 
-- **47 Automated Tests:** Covers service unit tests, MockMvc validation, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V5` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests.
+- **53 Automated Tests:** Covers service unit tests, MockMvc validation and error-response mapping, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V6` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests including deterministic retry-exhaustion coverage.
 - **Continuous Integration:** Every push and pull request to `main` automatically runs `./mvnw clean verify` and verifies `docker build` via `.github/workflows/ci.yml`.

@@ -287,6 +287,66 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
         assertEquals(2, orderRepository.count());
     }
 
+    @Test
+    void shouldReturn409WhenCancellingAnAlreadyConfirmedOrder() throws Exception {
+        Product product = saveProduct("Standing Desk", new BigDecimal("429.00"), 5);
+        String customerToken = registerAndGetToken("cancel@example.com", "Cancel Customer");
+        String adminToken = createAdminAndGetToken("confirming-admin@example.com", "Confirming Admin");
+
+        long orderId = orderIdOf(mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "shippingAddress": "9 Cancel Road",
+                                  "items": [
+                                    { "productId": %d, "quantity": 1 }
+                                  ]
+                                }
+                                """.formatted(product.getId())))
+                .andExpect(status().isCreated())
+                .andReturn());
+
+        mockMvc.perform(patch("/api/v1/orders/{id}/confirm", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        // CONFIRMED -> CANCELLED is not a legal transition. It must be reported as a
+        // domain conflict (409), not swallowed by the catch-all as a 500.
+        mockMvc.perform(patch("/api/v1/orders/{id}/cancel", orderId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Invalid Order State"))
+                .andExpect(jsonPath("$.detail").value("Only pending orders can be cancelled"));
+    }
+
+    @Test
+    void shouldReturn400WhenOrderContainsTheSameProductTwice() throws Exception {
+        Product product = saveProduct("Desk Lamp", new BigDecimal("79.00"), 5);
+        String customerToken = registerAndGetToken("duplicate@example.com", "Duplicate Customer");
+
+        // A repeated product ID is a malformed request, so it must be a 400 rather
+        // than an unexpected internal error.
+        mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "shippingAddress": "3 Duplicate Way",
+                                  "items": [
+                                    { "productId": %d, "quantity": 1 },
+                                    { "productId": %d, "quantity": 2 }
+                                  ]
+                                }
+                                """.formatted(product.getId(), product.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").value("Duplicate product ID: " + product.getId()));
+
+        assertEquals(0, orderRepository.count());
+    }
+
     private long orderIdOf(MvcResult result) throws Exception {
         Number orderId = JsonPath.read(result.getResponse().getContentAsString(), "$.id");
         return orderId.longValue();
