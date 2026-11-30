@@ -7,6 +7,7 @@ import com.ecommerce.entity.IdempotencyRecord;
 import com.ecommerce.exception.IdempotencyConflictException;
 import com.ecommerce.exception.InvalidRequestException;
 import com.ecommerce.repository.IdempotencyRecordRepository;
+import com.ecommerce.security.AuthenticatedUser;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -33,17 +35,13 @@ public class OrderIdempotencyService {
         this.idempotencyRecordRepository = idempotencyRecordRepository;
     }
 
-    public OrderResponseDTO createOrder(String rawIdempotencyKey, CreateOrderRequestDTO request) {
-        return createOrder(rawIdempotencyKey, request, null);
-    }
-
     public OrderResponseDTO createOrder(
             String rawIdempotencyKey,
             CreateOrderRequestDTO request,
-            Long userId
+            AuthenticatedUser currentUser
     ) {
         if (rawIdempotencyKey == null || rawIdempotencyKey.isBlank()) {
-            return orderService.createOrder(request, userId);
+            return orderService.createOrder(request, currentUser);
         }
 
         String idempotencyKey = rawIdempotencyKey.trim();
@@ -51,41 +49,49 @@ public class OrderIdempotencyService {
             throw new InvalidRequestException("Idempotency-Key header must not exceed 128 characters");
         }
 
-        String requestHash = computeRequestHash(request);
+        // Keys are scoped per account: the same key used by another customer is a
+        // different key, so it can never replay (and leak) someone else's order.
+        Long userId = currentUser.userId();
+        String requestHash = computeRequestHash(request, userId);
 
-        Optional<IdempotencyRecord> existing = idempotencyRecordRepository.findByIdempotencyKey(idempotencyKey);
+        Optional<IdempotencyRecord> existing = idempotencyRecordRepository
+                .findByUserIdAndIdempotencyKey(userId, idempotencyKey);
         if (existing.isPresent()) {
-            return resolveExistingRecord(existing.get(), requestHash);
+            return resolveExistingRecord(existing.get(), requestHash, currentUser);
         }
 
         try {
-            return orderService.createOrderWithIdempotency(idempotencyKey, requestHash, request, userId);
+            return orderService.createOrderWithIdempotency(idempotencyKey, requestHash, request, currentUser);
         } catch (DataIntegrityViolationException ex) {
             IdempotencyRecord concurrentRecord = idempotencyRecordRepository
-                    .findByIdempotencyKey(idempotencyKey)
+                    .findByUserIdAndIdempotencyKey(userId, idempotencyKey)
                     .orElseThrow(() -> ex);
-            return resolveExistingRecord(concurrentRecord, requestHash);
+            return resolveExistingRecord(concurrentRecord, requestHash, currentUser);
         }
     }
 
-    private OrderResponseDTO resolveExistingRecord(IdempotencyRecord record, String incomingHash) {
+    private OrderResponseDTO resolveExistingRecord(
+            IdempotencyRecord record,
+            String incomingHash,
+            AuthenticatedUser currentUser
+    ) {
         if (!record.getRequestHash().equals(incomingHash)) {
             throw new IdempotencyConflictException(
                     "Idempotency-Key '" + record.getIdempotencyKey() + "' was already used with a different request payload"
             );
         }
-        return orderService.getOrderById(record.getOrderId());
+        // Replayed orders still go through the normal ownership check.
+        return orderService.getOrderById(record.getOrderId(), currentUser);
     }
 
-    private String computeRequestHash(CreateOrderRequestDTO request) {
+    private String computeRequestHash(CreateOrderRequestDTO request, Long userId) {
         String itemsCanonical = request.items().stream()
                 .map(this::formatItem)
                 .collect(Collectors.joining(","));
 
         String canonicalPayload = String.join("|",
-                request.customerEmail().trim().toLowerCase(),
-                request.customerName().trim(),
-                request.shippingAddress().trim(),
+                userId.toString(),
+                Objects.toString(request.shippingAddress(), "").trim(),
                 itemsCanonical
         );
 

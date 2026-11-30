@@ -9,7 +9,10 @@ import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.IdempotencyRecordRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.UserRepository;
+import com.ecommerce.security.AuthenticatedUser;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mapstruct.factory.Mappers;
@@ -35,6 +38,9 @@ public class OrderServiceTest {
     @Mock
     private ProductRepository productRepository;
 
+    @Mock
+    private UserRepository userRepository;
+
     @Spy
     private OrderMapper orderMapper = Mappers.getMapper(OrderMapper.class);
 
@@ -43,6 +49,19 @@ public class OrderServiceTest {
 
     @Mock
     private IdempotencyRecordRepository idempotencyRecordRepository;
+
+    @BeforeEach
+    void stubAuthenticatedCustomer() {
+        // Order creation resolves the customer's email and name from the account
+        // behind the authenticated principal.
+        lenient().when(userRepository.findById(1L))
+                .thenReturn(Optional.of(new User(
+                        "customer@example.com",
+                        "test-password-hash",
+                        "John Doe",
+                        Role.CUSTOMER
+                )));
+    }
 
     @Test
     void createOrder_shouldCreateOrderAndDeductStock() {
@@ -62,7 +81,7 @@ public class OrderServiceTest {
         CreateOrderRequestDTO request = createOrderRequest(1L, 2);
 
         // Act
-        OrderResponseDTO response = orderService.createOrder(request);
+        OrderResponseDTO response = orderService.createOrder(request, currentUser());
 
         // Assert
         assertNotNull(response);
@@ -112,7 +131,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 InsufficientStockException.class,
-                () -> orderService.createOrder(request)
+                () -> orderService.createOrder(request, currentUser())
         );
 
         assertEquals(2, product.getInventory().getStock());
@@ -127,8 +146,6 @@ public class OrderServiceTest {
                 .thenReturn(Optional.of(product));
 
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-                "customer@example.com",
-                "John Doe",
                 null,
                 List.of(
                         createOrderItemRequest(1L, 1),
@@ -138,7 +155,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 InvalidRequestException.class,
-                () -> orderService.createOrder(request)
+                () -> orderService.createOrder(request, currentUser())
         );
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -153,7 +170,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 ProductNotFoundException.class,
-                () -> orderService.createOrder(request)
+                () -> orderService.createOrder(request, currentUser())
         );
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -177,7 +194,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 InvalidRequestException.class,
-                () -> orderService.createOrder(request)
+                () -> orderService.createOrder(request, currentUser())
         );
 
         assertEquals(10, product.getInventory().getStock());
@@ -192,7 +209,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 OrderNotFoundException.class,
-                () -> orderService.getOrderById(99L)
+                () -> orderService.getOrderById(99L, currentUser())
         );
     }
 
@@ -203,13 +220,14 @@ public class OrderServiceTest {
         order.setCustomerEmail("customer@example.com");
         order.setCustomerName("John Doe");
         order.setShippingAddress("123 Main St");
+        order.setUserId(1L);
         order.setStatus(OrderStatus.PENDING);
         order.setTotalAmount(new BigDecimal("200.00"));
 
         when(orderRepository.findById(1L))
                 .thenReturn(Optional.of(order));
 
-        OrderResponseDTO response = orderService.getOrderById(1L);
+        OrderResponseDTO response = orderService.getOrderById(1L, currentUser());
 
         assertNotNull(response);
         assertEquals(1L, response.getId());
@@ -229,7 +247,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 OrderNotFoundException.class,
-                () -> orderService.cancelOrder(99L)
+                () -> orderService.cancelOrder(99L, currentUser())
         );
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -245,6 +263,7 @@ public class OrderServiceTest {
         order.setCustomerName("John Doe");
         order.setStatus(OrderStatus.PENDING);
         order.setTotalAmount(new BigDecimal("200.00"));
+        order.setUserId(1L);
 
         OrderItem item = new OrderItem();
         item.setProduct(product);
@@ -259,7 +278,7 @@ public class OrderServiceTest {
         when(orderRepository.save(any(Order.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        OrderResponseDTO response = orderService.cancelOrder(1L);
+        OrderResponseDTO response = orderService.cancelOrder(1L, currentUser());
 
         assertEquals(OrderStatus.CANCELLED, response.getStatus());
         assertEquals(10, product.getInventory().getStock());
@@ -273,6 +292,7 @@ public class OrderServiceTest {
 
         Order order = new Order();
         order.setId(1L);
+        order.setUserId(1L);
         order.setStatus(OrderStatus.CANCELLED);
 
         OrderItem item = new OrderItem();
@@ -287,7 +307,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 InvalidOrderStateException.class,
-                () -> orderService.cancelOrder(1L)
+                () -> orderService.cancelOrder(1L, currentUser())
         );
 
         assertEquals(8, product.getInventory().getStock());
@@ -311,7 +331,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> orderService.createOrder(request)
+                () -> orderService.createOrder(request, currentUser())
         );
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -321,6 +341,7 @@ public class OrderServiceTest {
     void cancelOrder_shouldRejectConfirmedOrder() {
         Order order = new Order();
         order.setId(1L);
+        order.setUserId(1L);
         order.setStatus(OrderStatus.CONFIRMED);
 
         when(orderRepository.findById(1L))
@@ -328,7 +349,7 @@ public class OrderServiceTest {
 
         assertThrows(
                 InvalidOrderStateException.class,
-                () -> orderService.cancelOrder(1L)
+                () -> orderService.cancelOrder(1L, currentUser())
         );
 
         verify(orderRepository, never()).save(any(Order.class));
@@ -388,11 +409,13 @@ public class OrderServiceTest {
             int quantity
     ) {
         return new CreateOrderRequestDTO(
-                "customer@example.com",
-                "John Doe",
                 "123 Main St",
                 List.of(createOrderItemRequest(productId, quantity))
         );
+    }
+
+    private AuthenticatedUser currentUser() {
+        return new AuthenticatedUser(1L, "customer@example.com", Role.CUSTOMER);
     }
 
     private OrderItemRequestDTO createOrderItemRequest(

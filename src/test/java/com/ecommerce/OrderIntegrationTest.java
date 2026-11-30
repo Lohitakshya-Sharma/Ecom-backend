@@ -6,18 +6,20 @@ import com.ecommerce.dto.OrderResponseDTO;
 import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.Role;
+import com.ecommerce.entity.User;
 import com.ecommerce.exception.IdempotencyConflictException;
 import com.ecommerce.repository.InventoryRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.UserRepository;
+import com.ecommerce.security.AuthenticatedUser;
 import com.ecommerce.service.OrderIdempotencyService;
 import com.ecommerce.service.OrderService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -40,12 +42,26 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
     private OrderRepository orderRepository;
 
     @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
     private OrderIdempotencyService orderIdempotencyService;
+
+    private AuthenticatedUser currentUser;
 
     @BeforeEach
     void cleanDatabase() {
         orderRepository.deleteAll();
         productRepository.deleteAll();
+        userRepository.deleteAll();
+
+        User customer = userRepository.save(new User(
+                "customer@example.com",
+                "test-password-hash",
+                "John Doe",
+                Role.CUSTOMER
+        ));
+        currentUser = new AuthenticatedUser(customer.getId(), customer.getEmail(), Role.CUSTOMER);
     }
 
     @Test
@@ -69,14 +85,12 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
         OrderItemRequestDTO itemRequest = new OrderItemRequestDTO(savedProduct.getId(), 2);
 
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-                "customer@example.com",
-                "John Doe",
                 "123 Main St, New York, NY",
                 List.of(itemRequest)
         );
 
         // Act: Create the order through the real service
-        OrderResponseDTO response = orderService.createOrder(request);
+        OrderResponseDTO response = orderService.createOrder(request, currentUser);
 
         // Assert: Verify order response
         assertNotNull(response.id());
@@ -112,15 +126,13 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
         Long inventoryId = savedProduct.getInventory().getId();
 
         CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-                "buyer@example.com",
-                "Lohit",
                 "Burla",
                 List.of(new OrderItemRequestDTO(savedProduct.getId(), 3))
         );
 
         String key = "order-req-abc-123";
-        OrderResponseDTO first = orderIdempotencyService.createOrder(key, request);
-        OrderResponseDTO replay = orderIdempotencyService.createOrder(key, request);
+        OrderResponseDTO first = orderIdempotencyService.createOrder(key, request, currentUser);
+        OrderResponseDTO replay = orderIdempotencyService.createOrder(key, request, currentUser);
 
         assertEquals(first.getId(), replay.getId());
         assertEquals(1, orderRepository.count());
@@ -143,15 +155,15 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
 
         String key = "order-req-xyz-999";
         orderIdempotencyService.createOrder(key, new CreateOrderRequestDTO(
-                "buyer@example.com", "Lohit", "Burla",
+                "Burla",
                 List.of(new OrderItemRequestDTO(savedProduct.getId(), 1))
-        ));
+        ), currentUser);
 
         assertThrows(IdempotencyConflictException.class, () ->
                 orderIdempotencyService.createOrder(key, new CreateOrderRequestDTO(
-                        "buyer@example.com", "Lohit", "Burla",
+                        "Burla",
                         List.of(new OrderItemRequestDTO(savedProduct.getId(), 2))
-                ))
+                ), currentUser)
         );
     }
 }

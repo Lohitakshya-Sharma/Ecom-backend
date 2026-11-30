@@ -9,6 +9,7 @@ import com.ecommerce.mapper.OrderMapper;
 import com.ecommerce.repository.IdempotencyRecordRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.UserRepository;
 import com.ecommerce.security.AuthenticatedUser;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -33,15 +34,18 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
+    private final UserRepository userRepository;
     private final OrderMapper orderMapper;
     private final IdempotencyRecordRepository idempotencyRecordRepository;
 
     public OrderService(OrderRepository orderRepository,
                         ProductRepository productRepository,
+                        UserRepository userRepository,
                         OrderMapper orderMapper,
                         IdempotencyRecordRepository idempotencyRecordRepository) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
+        this.userRepository = userRepository;
         this.orderMapper = orderMapper;
         this.idempotencyRecordRepository = idempotencyRecordRepository;
     }
@@ -52,32 +56,8 @@ public class OrderService {
             backoff = @Backoff(delay = 50, multiplier = 2, random = true)
     )
     @Transactional
-    public OrderResponseDTO createOrder(CreateOrderRequestDTO request) {
-        return executeCreateOrder(request, null);
-    }
-
-    @Retryable(
-            retryFor = ObjectOptimisticLockingFailureException.class,
-            maxAttempts = 5,
-            backoff = @Backoff(delay = 50, multiplier = 2, random = true)
-    )
-    @Transactional
-    public OrderResponseDTO createOrder(CreateOrderRequestDTO request, Long userId) {
-        return executeCreateOrder(request, userId);
-    }
-
-    @Retryable(
-            retryFor = ObjectOptimisticLockingFailureException.class,
-            maxAttempts = 5,
-            backoff = @Backoff(delay = 50, multiplier = 2, random = true)
-    )
-    @Transactional
-    public OrderResponseDTO createOrderWithIdempotency(
-            String idempotencyKey,
-            String requestHash,
-            CreateOrderRequestDTO request
-    ) {
-        return createOrderWithIdempotency(idempotencyKey, requestHash, request, null);
+    public OrderResponseDTO createOrder(CreateOrderRequestDTO request, AuthenticatedUser currentUser) {
+        return executeCreateOrder(request, currentUser);
     }
 
     @Retryable(
@@ -90,20 +70,27 @@ public class OrderService {
             String idempotencyKey,
             String requestHash,
             CreateOrderRequestDTO request,
-            Long userId
+            AuthenticatedUser currentUser
     ) {
-        OrderResponseDTO response = executeCreateOrder(request, userId);
+        OrderResponseDTO response = executeCreateOrder(request, currentUser);
         idempotencyRecordRepository.saveAndFlush(
-                new IdempotencyRecord(idempotencyKey, requestHash, response.id())
+                new IdempotencyRecord(currentUser.userId(), idempotencyKey, requestHash, response.id())
         );
         return response;
     }
 
-    private OrderResponseDTO executeCreateOrder(CreateOrderRequestDTO request, Long userId) {
+    private OrderResponseDTO executeCreateOrder(CreateOrderRequestDTO request, AuthenticatedUser currentUser) {
+        // The customer's identity comes from the authenticated account, never from
+        // the request body, so it cannot be spoofed.
+        User customer = userRepository.findById(currentUser.userId())
+                .orElseThrow(() -> new InvalidCredentialsException(
+                        "Authenticated account no longer exists"
+                ));
+
         Order order = new Order();
-        order.setUserId(userId);
-        order.setCustomerEmail(request.customerEmail());
-        order.setCustomerName(request.customerName());
+        order.setUserId(customer.getId());
+        order.setCustomerEmail(customer.getEmail());
+        order.setCustomerName(customer.getFullName());
         order.setShippingAddress(request.shippingAddress());
 
         BigDecimal totalAmount = BigDecimal.ZERO;
@@ -160,11 +147,6 @@ public class OrderService {
 
         Order savedOrder = orderRepository.save(order);
         return orderMapper.toOrderResponseDTO(savedOrder);
-    }
-
-    @Transactional(readOnly = true)
-    public OrderResponseDTO getOrderById(Long orderId) {
-        return getOrderById(orderId, null);
     }
 
     @Transactional(readOnly = true)
@@ -236,11 +218,6 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponseDTO cancelOrder(Long orderId) {
-        return cancelOrder(orderId, null);
-    }
-
-    @Transactional
     public OrderResponseDTO cancelOrder(Long orderId, AuthenticatedUser currentUser) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(
@@ -276,7 +253,12 @@ public class OrderService {
     }
 
     private void verifyOwnership(Order order, AuthenticatedUser currentUser) {
-        if (currentUser == null || currentUser.isAdmin()) {
+        if (currentUser == null) {
+            throw new InvalidCredentialsException(
+                    "Authentication is required to access order ID: " + order.getId()
+            );
+        }
+        if (currentUser.isAdmin()) {
             return;
         }
         if (order.getUserId() == null || !order.getUserId().equals(currentUser.userId())) {

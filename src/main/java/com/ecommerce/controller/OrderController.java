@@ -41,7 +41,7 @@ public class OrderController {
 
     @Operation(
             summary = "Create a new order",
-            description = "Validates items, checks stock availability, deducts inventory, and places an order in PENDING status linked to the authenticated user."
+            description = "Validates items, checks stock availability, deducts inventory, and places an order in PENDING status linked to the authenticated user. Customer email and name are taken from the authenticated account, not the request body."
     )
     @ApiResponses({
             @ApiResponse(
@@ -61,8 +61,7 @@ public class OrderController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateOrderRequestDTO request
     ) {
-        Long userId = currentUser != null ? currentUser.userId() : null;
-        OrderResponseDTO response = orderIdempotencyService.createOrder(idempotencyKey, request, userId);
+        OrderResponseDTO response = orderIdempotencyService.createOrder(idempotencyKey, request, currentUser);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

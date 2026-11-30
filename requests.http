@@ -47,8 +47,6 @@ Content-Type: application/json
 Idempotency-Key: order-req-001
 
 {
-  "customerEmail": "alice@example.com",
-  "customerName": "Alice Johnson",
   "shippingAddress": "456 Market St, San Francisco, CA",
   "items": [
     {

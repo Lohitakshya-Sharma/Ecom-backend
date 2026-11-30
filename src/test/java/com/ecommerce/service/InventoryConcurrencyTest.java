@@ -8,11 +8,15 @@ import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderStatus;
 import com.ecommerce.entity.Product;
+import com.ecommerce.entity.Role;
+import com.ecommerce.entity.User;
 import com.ecommerce.exception.InsufficientStockException;
 import com.ecommerce.exception.InvalidOrderStateException;
 import com.ecommerce.repository.InventoryRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
+import com.ecommerce.repository.UserRepository;
+import com.ecommerce.security.AuthenticatedUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,10 +46,24 @@ class InventoryConcurrencyTest extends AbstractIntegrationTest {
     @Autowired
     private OrderRepository orderRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private AuthenticatedUser currentUser;
+
     @BeforeEach
     void cleanDatabase() {
         orderRepository.deleteAll();
         productRepository.deleteAll();
+        userRepository.deleteAll();
+
+        User customer = userRepository.save(new User(
+                "buyer@example.com",
+                "test-password-hash",
+                "Lohit",
+                Role.CUSTOMER
+        ));
+        currentUser = new AuthenticatedUser(customer.getId(), customer.getEmail(), Role.CUSTOMER);
     }
 
     @Test
@@ -75,18 +93,15 @@ class InventoryConcurrencyTest extends AbstractIntegrationTest {
         AtomicInteger unexpectedErrorCount = new AtomicInteger(0);
 
         for (int i = 0; i < threadCount; i++) {
-            final int index = i;
             executor.submit(() -> {
                 readyLatch.countDown();
                 try {
                     startLatch.await();
                     CreateOrderRequestDTO request = new CreateOrderRequestDTO(
-                            "buyer" + index + "@example.com",
-                            "Buyer " + index,
                             "123 Street",
                             List.of(new OrderItemRequestDTO(productId, 1))
                     );
-                    orderService.createOrder(request);
+                    orderService.createOrder(request, currentUser);
                     successCount.incrementAndGet();
                 } catch (InsufficientStockException | ObjectOptimisticLockingFailureException ex) {
                     expectedFailureCount.incrementAndGet();
@@ -131,11 +146,9 @@ class InventoryConcurrencyTest extends AbstractIntegrationTest {
         Product savedProduct = productRepository.save(product);
 
         OrderResponseDTO createdOrder = orderService.createOrder(new CreateOrderRequestDTO(
-                "customer@example.com",
-                "Lohit",
                 "Burla",
                 List.of(new OrderItemRequestDTO(savedProduct.getId(), 2))
-        ));
+        ), currentUser);
         Long orderId = createdOrder.id();
         Long inventoryId = savedProduct.getInventory().getId();
 
@@ -166,7 +179,7 @@ class InventoryConcurrencyTest extends AbstractIntegrationTest {
             readyLatch.countDown();
             try {
                 startLatch.await();
-                orderService.cancelOrder(orderId);
+                orderService.cancelOrder(orderId, currentUser);
                 successCount.incrementAndGet();
             } catch (ObjectOptimisticLockingFailureException | InvalidOrderStateException ex) {
                 conflictCount.incrementAndGet();

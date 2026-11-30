@@ -23,6 +23,8 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -161,8 +163,6 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
 
         String orderPayload = """
                 {
-                  "customerEmail": "customera@example.com",
-                  "customerName": "Customer A",
                   "shippingAddress": "101 Tech Park",
                   "items": [
                     { "productId": %d, "quantity": 2 }
@@ -177,6 +177,8 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(orderPayload))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerEmail").value("customera@example.com"))
+                .andExpect(jsonPath("$.customerName").value("Customer A"))
                 .andReturn();
 
         Number orderIdNum = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
@@ -216,6 +218,78 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
+    }
+
+    @Test
+    void shouldScopeIdempotencyKeyPerUserAndIgnoreClientSuppliedIdentity() throws Exception {
+        Product product = saveProduct("USB-C Dock", new BigDecimal("199.00"), 10);
+        String customerAToken = registerAndGetToken("buyera@example.com", "Buyer A");
+        String customerBToken = registerAndGetToken("buyerb@example.com", "Buyer B");
+
+        String sharedKey = "shared-idempotency-key-42";
+        String payload = """
+                {
+                  "customerEmail": "attacker@example.com",
+                  "customerName": "Attacker",
+                  "shippingAddress": "1 Shared Street",
+                  "items": [
+                    { "productId": %d, "quantity": 1 }
+                  ]
+                }
+                """.formatted(product.getId());
+
+        // Customer A creates an order with the key; identity comes from the token,
+        // not from the spoofed customerEmail/customerName in the body.
+        MvcResult firstResult = mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", sharedKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerEmail").value("buyera@example.com"))
+                .andExpect(jsonPath("$.customerName").value("Buyer A"))
+                .andReturn();
+
+        long customerAOrderId = orderIdOf(firstResult);
+
+        // Customer B reuses the same key and payload: the key is scoped per user,
+        // so B gets their own order instead of a replay of A's order.
+        MvcResult secondResult = mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerBToken)
+                        .header("Idempotency-Key", sharedKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerEmail").value("buyerb@example.com"))
+                .andExpect(jsonPath("$.customerName").value("Buyer B"))
+                .andReturn();
+
+        long customerBOrderId = orderIdOf(secondResult);
+        assertNotEquals(customerAOrderId, customerBOrderId);
+        assertEquals(2, orderRepository.count());
+
+        // Customer B still cannot read Customer A's order.
+        mockMvc.perform(get("/api/v1/orders/{id}", customerAOrderId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerBToken))
+                .andExpect(status().isForbidden());
+
+        // Customer A replaying their own key still gets their own order back.
+        MvcResult replayResult = mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", sharedKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerEmail").value("buyera@example.com"))
+                .andReturn();
+
+        assertEquals(customerAOrderId, orderIdOf(replayResult));
+        assertEquals(2, orderRepository.count());
+    }
+
+    private long orderIdOf(MvcResult result) throws Exception {
+        Number orderId = JsonPath.read(result.getResponse().getContentAsString(), "$.id");
+        return orderId.longValue();
     }
 
     private String registerAndGetToken(String email, String fullName) throws Exception {

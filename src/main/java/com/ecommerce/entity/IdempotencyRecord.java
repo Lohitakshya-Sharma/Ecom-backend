@@ -12,7 +12,10 @@ public class IdempotencyRecord {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 128)
+    @Column(name = "user_id", nullable = false)
+    private Long userId;
+
+    @Column(name = "idempotency_key", nullable = false, length = 128)
     private String idempotencyKey;
 
     @Column(name = "request_hash", nullable = false, length = 64)
@@ -27,7 +30,8 @@ public class IdempotencyRecord {
     public IdempotencyRecord() {
     }
 
-    public IdempotencyRecord(String idempotencyKey, String requestHash, Long orderId) {
+    public IdempotencyRecord(Long userId, String idempotencyKey, String requestHash, Long orderId) {
+        this.userId = userId;
         this.idempotencyKey = idempotencyKey;
         this.requestHash = requestHash;
         this.orderId = orderId;
