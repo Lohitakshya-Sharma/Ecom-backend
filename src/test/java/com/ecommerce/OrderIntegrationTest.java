@@ -9,6 +9,7 @@ import com.ecommerce.entity.Product;
 import com.ecommerce.entity.Role;
 import com.ecommerce.entity.User;
 import com.ecommerce.exception.IdempotencyConflictException;
+import com.ecommerce.exception.InvalidCredentialsException;
 import com.ecommerce.repository.InventoryRepository;
 import com.ecommerce.repository.OrderRepository;
 import com.ecommerce.repository.ProductRepository;
@@ -165,5 +166,34 @@ class OrderIntegrationTest extends AbstractIntegrationTest {
                         List.of(new OrderItemRequestDTO(savedProduct.getId(), 2))
                 ), currentUser)
         );
+    }
+
+    @Test
+    void shouldRejectIdempotentCreationWithoutPrincipalInsteadOfThrowingNpe() {
+        Inventory inventory = new Inventory();
+        inventory.setStock(10);
+
+        Product product = new Product();
+        product.setName("Docking Station");
+        product.setDescription("Guard test product");
+        product.setPrice(new BigDecimal("150.00"));
+        product.setActive(true);
+        product.setInventory(inventory);
+
+        Product savedProduct = productRepository.save(product);
+
+        CreateOrderRequestDTO request = new CreateOrderRequestDTO(
+                "Burla",
+                List.of(new OrderItemRequestDTO(savedProduct.getId(), 1))
+        );
+
+        // A missing principal must surface as the 401-mapped exception. Dereferencing
+        // it would throw a NullPointerException, which the generic handler reports as
+        // an opaque 500 instead of a missing credential.
+        assertThrows(InvalidCredentialsException.class, () ->
+                orderIdempotencyService.createOrder("key-with-null-principal", request, null)
+        );
+
+        assertEquals(0, orderRepository.count());
     }
 }
