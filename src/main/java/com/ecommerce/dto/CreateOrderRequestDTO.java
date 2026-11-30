@@ -11,8 +11,7 @@ public record CreateOrderRequestDTO(
         String shippingAddress,
 
         @NotEmpty(message = "Order must contain at least one item")
-        @Valid
-        List<OrderItemRequestDTO> items
+        List<@Valid OrderItemRequestDTO> items
 ) {
     public String getShippingAddress() { return shippingAddress(); }
     public List<OrderItemRequestDTO> getItems() { return items(); }

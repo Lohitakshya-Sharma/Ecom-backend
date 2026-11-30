@@ -348,6 +348,31 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void shouldReturn400WhenAnOrderItemFailsItsOwnValidation() throws Exception {
+        Product product = saveProduct("Floor Lamp", new BigDecimal("59.00"), 5);
+        String customerToken = registerAndGetToken("itemvalidation@example.com", "Item Validation Customer");
+
+        // The @Valid cascade now sits on the item type rather than the list, so this
+        // proves nested constraints are still evaluated after that move.
+        mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "shippingAddress": "5 Cascade Way",
+                                  "items": [
+                                    { "productId": %d, "quantity": 0 }
+                                  ]
+                                }
+                                """.formatted(product.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.errors['items[0].quantity']").value("Quantity must be greater than zero"));
+
+        assertEquals(0, orderRepository.count());
+    }
+
+    @Test
     void shouldReturn400ForUnreadableBodiesAndInvalidPathVariables() throws Exception {
         String token = registerAndGetToken("malformed@example.com", "Malformed Customer");
 
