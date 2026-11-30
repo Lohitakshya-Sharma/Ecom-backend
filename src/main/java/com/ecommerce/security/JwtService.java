@@ -16,6 +16,9 @@ import java.util.Date;
 @Service
 public class JwtService {
 
+    /** HS256 needs a key of at least 256 bits. */
+    private static final int MIN_SECRET_BYTES = 32;
+
     private final SecretKey signingKey;
     private final long expirationMs;
 
@@ -23,7 +26,18 @@ public class JwtService {
             @Value("${jwt.secret}") String base64Secret,
             @Value("${jwt.expiration-ms}") long expirationMs
     ) {
-        this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
+        byte[] keyBytes = Decoders.BASE64.decode(base64Secret);
+
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "jwt.secret must decode to at least " + MIN_SECRET_BYTES
+                            + " bytes (256 bits) so HS256 tokens cannot be forged; the configured"
+                            + " JWT_SECRET decoded to " + keyBytes.length
+                            + " bytes. Generate one with: openssl rand -base64 32"
+            );
+        }
+
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.expirationMs = expirationMs;
     }
 
