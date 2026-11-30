@@ -72,7 +72,8 @@ cp .env.example .env
 ```env
 DB_USERNAME=postgres
 DB_PASSWORD=postgres
-JWT_SECRET=replace_with_a_generated_secret
+# Required. Generate with: openssl rand -base64 32
+JWT_SECRET=
 ```
 
 Generate the signing secret with `openssl rand -base64 32`. There is no production default: `JWT_SECRET` is required and the application fails at start-up without it, so tokens can never be signed with a key that shipped in the repository. `.env` is git-ignored; never commit the value.
@@ -156,5 +157,5 @@ Ensure Docker Desktop is running, then execute the full test suite:
 ./mvnw clean verify
 ```
 
-- **53 Automated Tests:** Covers service unit tests, MockMvc validation and error-response mapping, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V6` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests including deterministic retry-exhaustion coverage.
+- **50+ Automated Tests:** Covers service unit tests, MockMvc validation and error-response mapping, JWT authentication & RBAC integration tests, per-user order ownership, Flyway `V1`–`V6` schema validation against Testcontainers PostgreSQL 17, idempotency replay/conflict tests, and multi-threaded `ExecutorService` concurrency tests including deterministic retry-exhaustion coverage.
 - **Continuous Integration:** Every push and pull request to `main` automatically runs `./mvnw clean verify` and verifies `docker build` via `.github/workflows/ci.yml`.

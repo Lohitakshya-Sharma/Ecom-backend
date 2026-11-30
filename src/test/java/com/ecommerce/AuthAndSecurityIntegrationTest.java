@@ -347,6 +347,33 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
         assertEquals(0, orderRepository.count());
     }
 
+    @Test
+    void shouldReturn400ForUnreadableBodiesAndInvalidPathVariables() throws Exception {
+        String token = registerAndGetToken("malformed@example.com", "Malformed Customer");
+
+        // Truncated JSON is the client's fault, so it must not reach the catch-all.
+        mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").value("Malformed or unreadable request body"));
+
+        // A non-numeric path variable cannot be converted to Long.
+        mockMvc.perform(get("/api/v1/orders/abc")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.detail").value("Invalid value for parameter 'orderId'"));
+
+        // An unknown URL is a missing route, not a server error.
+        mockMvc.perform(get("/api/v1/does-not-exist")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Not Found"));
+    }
+
     private long orderIdOf(MvcResult result) throws Exception {
         Number orderId = JsonPath.read(result.getResponse().getContentAsString(), "$.id");
         return orderId.longValue();
