@@ -1,5 +1,6 @@
 package com.ecommerce.controller;
 
+import com.ecommerce.dto.PageResponseDTO;
 import com.ecommerce.dto.ProductRequestDTO;
 import com.ecommerce.dto.ProductResponseDTO;
 import com.ecommerce.dto.ProductUpdateRequestDTO;
@@ -14,7 +15,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -63,14 +63,14 @@ public class ProductController {
             description = "Products retrieved successfully"
     )
     @GetMapping
-    public Page<ProductResponseDTO> getAllProducts(
+    public PageResponseDTO<ProductResponseDTO> getAllProducts(
             @Parameter(description = "Zero-based page index", example = "0")
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Number of items per page (1-100)", example = "10")
             @RequestParam(defaultValue = "10") int size
     ) {
         Pageable pageable = PageRequest.of(page, Math.min(Math.max(1, size), 100));
-        return productService.getAllProducts(pageable);
+        return PageResponseDTO.from(productService.getAllProducts(pageable));
     }
 
     @Operation(
@@ -182,7 +182,7 @@ public class ProductController {
             @ApiResponse(responseCode = "400", description = "Invalid query parameters (page, size, or sort field/direction)")
     })
     @GetMapping("/search")
-    public Page<ProductResponseDTO> searchProducts(
+    public PageResponseDTO<ProductResponseDTO> searchProducts(
             @Parameter(description = "Keyword to match against product name or description")
             @RequestParam(required = false) String search,
             @Parameter(description = "Filter by active (true/false) status")
@@ -196,13 +196,13 @@ public class ProductController {
             @Parameter(description = "Sort direction: asc or desc", example = "asc")
             @RequestParam(defaultValue = "asc") String direction
     ) {
-        return productService.searchProducts(
+        return PageResponseDTO.from(productService.searchProducts(
                 search,
                 active,
                 page,
                 size,
                 sortBy,
                 direction
-        );
+        ));
     }
 }

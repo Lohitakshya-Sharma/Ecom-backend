@@ -141,6 +141,24 @@ docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTG
 | `PATCH` | `/api/v1/orders/{orderId}/confirm` | `ADMIN` | Confirm a `PENDING` order (`PENDING → CONFIRMED`) |
 | `PATCH` | `/api/v1/orders/{orderId}/cancel` | Owner or `ADMIN` | Cancel a `PENDING` order (`PENDING → CANCELLED`) and restore stock |
 
+### Paginated responses
+
+Every paginated endpoint (`GET /api/v1/products`, `GET /api/v1/products/search`, `GET /api/v1/orders/my`, `GET /api/v1/orders`) returns the same explicit envelope, mapped from Spring's `Page` into `PageResponseDTO` so the JSON shape is a stable contract instead of an internal serialization detail:
+
+```json
+{
+  "content": [],
+  "page": 0,
+  "size": 10,
+  "totalElements": 42,
+  "totalPages": 5,
+  "first": true,
+  "last": false
+}
+```
+
+`page` is zero-based and `size` is clamped to 1–100 on every paginated endpoint.
+
 ## Known Limitations
 
 - No rate limiting or account lockout on `/api/v1/auth/login`

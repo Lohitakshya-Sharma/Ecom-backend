@@ -188,7 +188,16 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/orders/my")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].id").value(orderId));
+                .andExpect(jsonPath("$.content[0].id").value(orderId))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.first").value(true))
+                .andExpect(jsonPath("$.last").value(true))
+                // The envelope is ours; Spring's unstable PageImpl fields must not leak.
+                .andExpect(jsonPath("$.pageable").doesNotExist())
+                .andExpect(jsonPath("$.numberOfElements").doesNotExist());
 
         // Customer B cannot view or cancel Customer A's order -> 403 Forbidden
         mockMvc.perform(get("/api/v1/orders/{id}", orderId)
@@ -212,7 +221,10 @@ class AuthAndSecurityIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/orders")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].customerEmail").value("customera@example.com"))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.pageable").doesNotExist());
 
         mockMvc.perform(patch("/api/v1/orders/{id}/confirm", orderId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))

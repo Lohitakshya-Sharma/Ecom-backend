@@ -2,6 +2,7 @@ package com.ecommerce.controller;
 
 import com.ecommerce.dto.CreateOrderRequestDTO;
 import com.ecommerce.dto.OrderResponseDTO;
+import com.ecommerce.dto.PageResponseDTO;
 import com.ecommerce.security.AuthenticatedUser;
 import com.ecommerce.service.OrderIdempotencyService;
 import com.ecommerce.service.OrderService;
@@ -13,7 +14,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -74,7 +74,7 @@ public class OrderController {
             @ApiResponse(responseCode = "401", description = "Authentication required")
     })
     @GetMapping("/my")
-    public ResponseEntity<Page<OrderResponseDTO>> getMyOrders(
+    public ResponseEntity<PageResponseDTO<OrderResponseDTO>> getMyOrders(
             @AuthenticationPrincipal AuthenticatedUser currentUser,
             @Parameter(description = "Zero-based page index", example = "0")
             @RequestParam(defaultValue = "0") int page,
@@ -85,7 +85,7 @@ public class OrderController {
     ) {
         Sort.Direction sortDir = Sort.Direction.fromString(direction);
         Pageable pageable = PageRequest.of(page, Math.min(Math.max(1, size), 100), Sort.by(sortDir, "id"));
-        return ResponseEntity.ok(orderService.getOrdersForUser(currentUser.userId(), pageable));
+        return ResponseEntity.ok(PageResponseDTO.from(orderService.getOrdersForUser(currentUser.userId(), pageable)));
     }
 
     @Operation(
@@ -119,7 +119,7 @@ public class OrderController {
             @ApiResponse(responseCode = "403", description = "Admin role required")
     })
     @GetMapping
-    public ResponseEntity<Page<OrderResponseDTO>> getAllOrders(
+    public ResponseEntity<PageResponseDTO<OrderResponseDTO>> getAllOrders(
             @Parameter(description = "Zero-based page index", example = "0")
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Number of items per page (1-100)", example = "10")
@@ -129,7 +129,7 @@ public class OrderController {
     ) {
         Sort.Direction sortDir = Sort.Direction.fromString(direction);
         Pageable pageable = PageRequest.of(page, Math.min(Math.max(1, size), 100), Sort.by(sortDir, "id"));
-        return ResponseEntity.ok(orderService.getAllOrders(pageable));
+        return ResponseEntity.ok(PageResponseDTO.from(orderService.getAllOrders(pageable)));
     }
 
     @Operation(
