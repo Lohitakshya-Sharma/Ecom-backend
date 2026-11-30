@@ -61,19 +61,6 @@ public class JwtService {
                 .getPayload();
     }
 
-    public String extractEmail(String token) {
-        return parseClaims(token).getSubject();
-    }
-
-    public boolean isTokenValid(String token) {
-        try {
-            Claims claims = parseClaims(token);
-            return claims.getExpiration() != null && claims.getExpiration().after(new Date());
-        } catch (JwtException | IllegalArgumentException ex) {
-            return false;
-        }
-    }
-
     public long getExpirationMs() {
         return expirationMs;
     }

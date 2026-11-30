@@ -6,6 +6,7 @@ import com.ecommerce.dto.ProductUpdateRequestDTO;
 import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.Product;
 import com.ecommerce.exception.InsufficientStockException;
+import com.ecommerce.exception.InventoryNotFoundException;
 import com.ecommerce.exception.InvalidRequestException;
 import com.ecommerce.exception.ProductNotFoundException;
 import com.ecommerce.mapper.ProductMapper;
@@ -70,7 +71,7 @@ public class ProductService {
 
         Inventory inventory = product.getInventory();
         if (inventory == null) {
-            throw new IllegalStateException("Inventory not found for product id: " + productId);
+            throw new InventoryNotFoundException("Inventory not found for product id: " + productId);
         }
 
         if (inventory.getStock() < quantity) {
@@ -139,7 +140,7 @@ public class ProductService {
 
         Inventory inventory = product.getInventory();
         if (inventory == null) {
-            throw new IllegalStateException("Inventory not found for product id: " + id);
+            throw new InventoryNotFoundException("Inventory not found for product id: " + id);
         }
 
         int updatedStock = inventory.getStock() + delta;

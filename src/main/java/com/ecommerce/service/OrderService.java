@@ -120,7 +120,7 @@ public class OrderService {
             Inventory inventory = product.getInventory();
 
             if (inventory == null) {
-                throw new IllegalStateException(
+                throw new InventoryNotFoundException(
                         "Inventory not found for product ID: " + productId
                 );
             }
@@ -241,7 +241,7 @@ public class OrderService {
             Inventory inventory = item.getProduct().getInventory();
 
             if (inventory == null) {
-                throw new IllegalStateException(
+                throw new InventoryNotFoundException(
                         "Inventory not found for product ID: "
                                 + item.getProduct().getId()
                 );

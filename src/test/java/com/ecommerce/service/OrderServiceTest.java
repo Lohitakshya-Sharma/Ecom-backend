@@ -340,7 +340,7 @@ public class OrderServiceTest {
         CreateOrderRequestDTO request = createOrderRequest(1L, 1);
 
         assertThrows(
-                IllegalStateException.class,
+                InventoryNotFoundException.class,
                 () -> orderService.createOrder(request, currentUser())
         );
 

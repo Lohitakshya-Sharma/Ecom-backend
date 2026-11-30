@@ -144,6 +144,25 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    /**
+     * A product exists but its inventory row does not, so no request could have made
+     * this happen. Logged as an error and answered with 500 instead of the catch-all
+     * so the failure is explicit in both the logs and the response.
+     */
+    @ExceptionHandler(InventoryNotFoundException.class)
+    public ProblemDetail handleInventoryNotFound(InventoryNotFoundException ex) {
+        log.error("Product is missing its inventory row: {}", ex.getMessage(), ex);
+
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "The requested product is missing its inventory record. This is a server-side data error."
+        );
+        problem.setTitle("Internal Server Error");
+        problem.setType(URI.create("about:blank"));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGenericException(Exception ex) {
         log.error("Unhandled exception", ex);

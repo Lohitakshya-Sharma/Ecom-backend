@@ -6,6 +6,7 @@ import com.ecommerce.dto.ProductUpdateRequestDTO;
 import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.Product;
 import com.ecommerce.exception.InsufficientStockException;
+import com.ecommerce.exception.InventoryNotFoundException;
 import com.ecommerce.exception.InvalidRequestException;
 import com.ecommerce.exception.ProductNotFoundException;
 import com.ecommerce.mapper.ProductMapper;
@@ -246,7 +247,7 @@ class ProductServiceTest {
                 .thenReturn(Optional.of(existingProduct));
 
         assertThrows(
-                IllegalStateException.class,
+                InventoryNotFoundException.class,
                 () -> productService.adjustStock(1L, 5)
         );
 

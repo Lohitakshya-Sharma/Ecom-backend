@@ -15,8 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Pins the mapped status and message of the two mappings that used to lie: every
- * data-integrity failure claimed a product was referenced by orders, and every
- * IllegalStateException was reported as a 409 conflict.
+ * data-integrity failure claimed a product was referenced by orders, and a missing
+ * inventory row was reported as a 409 conflict.
  */
 class GlobalExceptionHandlerTest {
 
@@ -47,11 +47,12 @@ class GlobalExceptionHandlerTest {
     @Test
     void shouldReportMissingInventoryAsAServerErrorNotAConflict() throws Exception {
         // A missing inventory row is data corruption on our side, so it must be a 500
-        // (logged by the catch-all), not a 409 telling the client to fix their request.
-        mockMvc.perform(get("/test/illegal-state"))
+        // naming the server-side data error, not a 409 telling the client to fix their request.
+        mockMvc.perform(get("/test/inventory-missing"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.title").value("Internal Server Error"))
-                .andExpect(jsonPath("$.detail").value("An unexpected internal error occurred."));
+                .andExpect(jsonPath("$.detail").value(
+                        "The requested product is missing its inventory record. This is a server-side data error."));
     }
 
     @RestController
@@ -80,9 +81,9 @@ class GlobalExceptionHandlerTest {
             );
         }
 
-        @GetMapping("/test/illegal-state")
+        @GetMapping("/test/inventory-missing")
         void missingInventory() {
-            throw new IllegalStateException("Inventory not found for product ID: 99");
+            throw new InventoryNotFoundException("Inventory not found for product ID: 99");
         }
     }
 }
